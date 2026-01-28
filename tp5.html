@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<body style="margin:0; overflow:hidden;">
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<script>
+d3.csv("abalone.csv").then(data => {
+
+    const variables = ["Length", "Diameter", "Height", "Whole_weight", "Shucked_weight", "Viscera_weight", "Shell_weight"];
+
+    // Standardiser les données
+    variables.forEach(v => {
+        const vals = data.map(d => +d[v]);
+        const mean = d3.mean(vals);
+        const std = d3.deviation(vals);
+        data.forEach(d => d[v] = (d[v] - mean) / std);
+    });
+
+    // Dimensions plein écran
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    const margin = {top: 80, right: 100, bottom: 100, left: 100};
+
+    const svg = d3.select("body").append("svg")
+        .attr("width", width)
+        .attr("height", height);
+
+    const chartWidth = width - margin.left - margin.right;
+    const chartHeight = height - margin.top - margin.bottom;
+
+    const g = svg.append("g")
+        .attr("transform", `translate(${margin.left},${margin.top})`);
+
+    // Échelle X
+    const x = d3.scaleBand()
+        .domain(variables)
+        .range([0, chartWidth])
+        .paddingInner(0.2)
+        .paddingOuter(0.1);
+
+    // Échelle Y
+    const allValues = [];
+    variables.forEach(v => data.forEach(d => allValues.push(d[v])));
+    const y = d3.scaleLinear()
+        .domain([d3.min(allValues), d3.max(allValues)])
+        .range([chartHeight, 0])
+        .nice();
+
+    // Axes
+    g.append("g")
+        .attr("transform", `translate(0,${chartHeight})`)
+        .call(d3.axisBottom(x))
+        .selectAll("text")
+        .style("font-size", "20px");
+
+    g.append("g")
+        .call(d3.axisLeft(y))
+        .selectAll("text")
+        .style("font-size", "20px");
+
+    g.selectAll(".domain").attr("stroke-width", 3);
+    g.selectAll(".tick line").attr("stroke-width", 2);
+
+    // Statistiques
+    const stats = variables.map(v => {
+        const sorted = data.map(d => d[v]).sort(d3.ascending);
+        const q1 = d3.quantile(sorted, 0.25);
+        const median = d3.quantile(sorted, 0.5);
+        const q3 = d3.quantile(sorted, 0.75);
+        const iqr = q3 - q1;
+        const minVal = d3.min(sorted);
+        const maxVal = d3.max(sorted);
+        const min = minVal < q1 - 1.5*iqr ? q1 - 1.5*iqr : minVal;
+        const max = maxVal > q3 + 1.5*iqr ? q3 + 1.5*iqr : maxVal;
+        const mean = d3.mean(sorted);
+        const outliers = sorted.filter(d => d < min || d > max);
+        return {variable: v, q1, median, q3, iqr, min, max, mean, outliers};
+    });
+
+    // Boxplots
+    const boxWidth = x.bandwidth() * 0.8;
+
+    stats.forEach(s => {
+        const cx = x(s.variable) + x.bandwidth()/2;
+
+        g.append("rect")
+            .attr("x", cx - boxWidth/2)
+            .attr("y", y(s.q3))
+            .attr("width", boxWidth)
+            .attr("height", y(s.q1) - y(s.q3))
+            .attr("fill", "#69b3a2");
+
+        g.append("line")
+            .attr("x1", cx - boxWidth/2)
+            .attr("x2", cx + boxWidth/2)
+            .attr("y1", y(s.median))
+            .attr("y2", y(s.median))
+            .attr("stroke", "black")
+            .attr("stroke-width", 2);
+
+        g.append("line")
+            .attr("x1", cx - boxWidth/2)
+            .attr("x2", cx + boxWidth/2)
+            .attr("y1", y(s.mean))
+            .attr("y2", y(s.mean))
+            .attr("stroke", "black")
+            .attr("stroke-dasharray", "4,2")
+            .attr("stroke-width", 2);
+
+        g.append("line")
+            .attr("x1", cx)
+            .attr("x2", cx)
+            .attr("y1", y(s.min))
+            .attr("y2", y(s.q1))
+            .attr("stroke", "black");
+        g.append("line")
+            .attr("x1", cx)
+            .attr("x2", cx)
+            .attr("y1", y(s.q3))
+            .attr("y2", y(s.max))
+            .attr("stroke", "black");
+
+        g.append("line")
+            .attr("x1", cx - boxWidth/4)
+            .attr("x2", cx + boxWidth/4)
+            .attr("y1", y(s.min))
+            .attr("y2", y(s.min))
+            .attr("stroke", "black");
+        g.append("line")
+            .attr("x1", cx - boxWidth/4)
+            .attr("x2", cx + boxWidth/4)
+            .attr("y1", y(s.max))
+            .attr("y2", y(s.max))
+            .attr("stroke", "black");
+
+        g.selectAll(`circle.outlier-${s.variable}`)
+            .data(s.outliers)
+            .enter()
+            .append("circle")
+            .attr("cx", cx)
+            .attr("cy", d => y(d))
+            .attr("r", 5)
+            .attr("fill", "red");
+    });
+
+    // Titre juste à droite de l'axe Y
+    g.append("text")
+        .attr("x", chartWidth + 20)      // juste à droite de l'axe
+        .attr("y", chartHeight/2)        // centré verticalement
+        .attr("text-anchor", "middle")
+        .attr("transform", `rotate(-90, ${chartWidth + 20}, ${chartHeight/2})`)
+        .style("font-size", "24px")
+        .style("font-weight", "bold")
+        .text("Attribute Values");
+
+    // Adapter SVG si redimensionné
+    window.addEventListener("resize", () => {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        svg.attr("width", w).attr("height", h);
+    });
+
+});
+</script>
+</body>

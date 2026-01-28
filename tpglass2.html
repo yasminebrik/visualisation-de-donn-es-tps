@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>Correlogram - Matrice de Corrélation</title>
+
+  <!-- Import D3 v7 -->
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+
+  <style>
+    body {
+      font-family: sans-serif;
+      background: #f8f8f8;
+      margin: 0;
+      padding: 20px;
+    }
+
+    #container {
+      width: 100%;
+      display: flex;
+      justify-content: center;
+      margin-top: 20px;
+    }
+
+    .title {
+      text-align: center;
+      font-size: 26px;
+      font-weight: bold;
+      margin-bottom: 20px;
+    }
+  </style>
+</head>
+
+<body>
+
+  <div class="title">Correlogram – Matrice de corrélation</div>
+
+  <div id="container"></div>
+
+  <script>
+  // index.js - Correlogram (covariance échantillonnale & corrélation)
+  // D3 v7
+
+  const features = ["RI","Na","Mg","Al","Si","K","Ca","Ba","Fe"];
+  const yFeatures = features.slice().reverse();
+
+  const margin = {top: 120, right: 40, bottom: 160, left: 120};
+  const cellSize = 70;
+  const n = features.length;
+  const width = margin.left + margin.right + cellSize * n;
+  const height = margin.top + margin.bottom + cellSize * n + 20;
+
+  const svg = d3.select("#container")
+    .append("svg")
+    .attr("width", width)
+    .attr("height", height)
+    .attr("viewBox", `0 0 ${width} ${height}`);
+
+  // TITRE
+  svg.append("text")
+    .attr("x", width / 2)
+    .attr("y", margin.top / 2)
+    .attr("text-anchor", "middle")
+    .style("font-family", "sans-serif")
+    .style("font-size", "20px")
+    .style("font-weight", "700")
+    .text("Correlogram — Matrice de corrélation des éléments du verre");
+
+  d3.csv("./glass.csv", d3.autoType).then(rawData => {
+
+    const data = rawData.filter(d => features.every(f => d[f] != null && !isNaN(d[f])));
+    const rows = data.length;
+    if (rows < 2) {
+      d3.select("#container").append("div")
+        .text("Pas assez de lignes valides dans glass.csv pour calculer la covariance (au moins 2).")
+        .style("color", "red");
+      return;
+    }
+
+    const columns = {};
+    features.forEach(f => columns[f] = data.map(d => +d[f]));
+
+    const means = {};
+    features.forEach(f => means[f] = d3.mean(columns[f]));
+
+    const sds = {};
+    features.forEach(f => {
+      const arr = columns[f];
+      const mean = means[f];
+      const sumsq = d3.sum(arr.map(v => (v - mean) ** 2));
+      const variance = (rows - 1) > 0 ? (sumsq / (rows - 1)) : 0;
+      sds[f] = Math.sqrt(variance) || 1;
+    });
+
+    function sampleCov(arrX, arrY, meanX, meanY) {
+      let s = 0;
+      for (let i = 0; i < arrX.length; i++) {
+        s += (arrX[i] - meanX) * (arrY[i] - meanY);
+      }
+      return s / (arrX.length - 1);
+    }
+
+    const corr = Array.from({length: n}, () => Array(n).fill(0));
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < n; j++) {
+        const fi = features[i];
+        const fj = features[j];
+        const cov_ij = sampleCov(columns[fi], columns[fj], means[fi], means[fj]);
+        corr[i][j] = cov_ij / (sds[fi] * sds[fj]);
+        corr[i][j] = Math.max(-1, Math.min(1, corr[i][j]));
+      }
+    }
+
+    // 🎨 PALETTE PASTEL (PuBuGn)
+    const colorScale = d3.scaleSequential(d3.interpolatePuBuGn).domain([-1, 1]);
+
+    const sizeScale = d3.scaleLinear().domain([0, 1]).range([5, 20]);
+
+    const grid = svg.append("g").attr("transform", `translate(${margin.left}, ${margin.top})`);
+
+    // X labels
+    svg.append("g")
+      .selectAll("text")
+      .data(features)
+      .enter()
+      .append("text")
+      .attr("transform", (d,i) => {
+        const x = margin.left + i * cellSize + cellSize / 2;
+        const y = margin.top - 8;
+        return `translate(${x}, ${y}) rotate(-45)`;
+      })
+      .attr("text-anchor", "middle")
+      .style("font-size", "12px")
+      .text(d => d);
+
+    // Y labels
+    svg.append("g")
+      .selectAll("text")
+      .data(yFeatures)
+      .enter()
+      .append("text")
+      .attr("x", margin.left - 10)
+      .attr("y", (d,i) => margin.top + i * cellSize + cellSize / 2)
+      .attr("dy", "0.35em")
+      .attr("text-anchor", "end")
+      .style("font-size", "12px")
+      .text(d => d);
+
+    // half matrix
+    const cells = [];
+    for (let j = 0; j < n; j++) {
+      for (let i = 0; i < n; i++) {
+        const xIndex = i;
+        const yIndexOriginal = n - 1 - j;
+        if (xIndex < yIndexOriginal) {
+          cells.push({
+            i, j, xIndex, yIndexOriginal,
+            value: corr[xIndex][yIndexOriginal]
+          });
+        }
+      }
+    }
+
+    const cellGroup = grid.append("g");
+    const cell = cellGroup.selectAll(".cell")
+      .data(cells)
+      .enter()
+      .append("g")
+      .attr("transform", d => `translate(${d.i * cellSize + cellSize/2}, ${d.j * cellSize + cellSize/2})`);
+
+    cell.append("circle")
+      .attr("r", d => sizeScale(Math.abs(d.value)))
+      .attr("fill", d => colorScale(d.value))
+      .attr("stroke", "black")
+      .attr("stroke-width", 0.6)
+      .attr("opacity", 0.9);
+
+    // 🎨 LÉGENDE PASTEL
+    const legendW = 300;
+    const legendH = 12;
+    const legendX = margin.left + 400;
+    const legendY = margin.top + n * cellSize - 300;
+
+    const defs = svg.append("defs");
+    const gradId = "legend-gradient";
+
+    const lg = defs.append("linearGradient").attr("id", gradId)
+      .attr("x1","0%").attr("x2","100%").attr("y1","0%");
+
+    // Dégradé pastel PuBuGn
+    const stops = d3.range(0, 1.0001, 0.05);
+    stops.forEach(t => {
+      lg.append("stop")
+        .attr("offset", `${t*100}%`)
+        .attr("stop-color", d3.interpolatePuBuGn(t));
+    });
+
+    svg.append("rect")
+      .attr("x", legendX)
+      .attr("y", legendY)
+      .attr("width", legendW)
+      .attr("height", legendH)
+      .attr("fill", `url(#${gradId})`)
+      .attr("stroke", "#000")
+      .attr("stroke-width", 0.4);
+
+    const legendScale = d3.scaleLinear().domain([-1,1]).range([legendX, legendX + legendW]);
+    const legendAxis = d3.axisBottom(legendScale).ticks(5).tickFormat(d3.format(".1f"));
+
+    svg.append("g")
+      .attr("transform", `translate(0, ${legendY + legendH})`)
+      .call(legendAxis)
+      .selectAll("text")
+      .style("font-size", "11px");
+
+  });
+  </script>
+
+</body>
+</html>

@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Dotplot Iris — Moyennes Échantillonnées Dynamiques</title>
+  <script src="https://unpkg.com/d3@7/dist/d3.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jstat/1.9.4/jstat.min.js"></script>
+  <style>
+    /* style minimal pour centrer le container */
+    body { font-family: Arial, Helvetica, sans-serif; margin: 18px; }
+    #container { max-width: 960px; }
+    svg { display: block; }
+
+    /* Style du Tooltip */
+    .tooltip {
+        position: absolute;
+        text-align: left;
+        padding: 8px;
+        font: 12px sans-serif;
+        background: rgb(26, 101, 200);
+        border: 1px solid rgb(194, 37, 37);
+        border-radius: 4px;
+        pointer-events: none; /* Important pour ne pas bloquer les événements de souris */
+        opacity: 0;
+    }
+  </style>
+</head>
+<body>
+  <h1>Dotplot Iris </h1>
+
+    
+
+  <div id="container"></div>
+
+  <div class="tooltip" id="tooltip"></div>
+
+  <script>
+  // index.js
+  // Dotplot horizontal avec animation dynamique des moyennes échantillonnées (sans barres d'erreur ni ligne de moyenne réelle)
+
+  const margin = {top: 60, right: 120, bottom: 50, left: 120};
+  const width = 800 - margin.left - margin.right;
+  const height = 400 - margin.top - margin.bottom;
+
+  const svg = d3.select("#container")
+    .append("svg")
+    .attr("width", width + margin.left + margin.right)
+    .attr("height", height + margin.top + margin.bottom)
+    .append("g")
+    .attr("transform", `translate(${margin.left},${margin.top})`);
+
+  // Sélection du tooltip
+  const tooltip = d3.select("#tooltip");
+
+  // Niveaux de confiance et couleurs (CONSERVÉS POUR REFERENCE, MAIS NON UTILISÉS)
+  const confLevels = [
+    {level: 0.80, color:"#ffcc80", width: 18},
+    {level: 0.95, color:"#ffb74d", width: 12},
+    {level: 0.99, color:"#ff9800", width: 6}
+  ];
+
+
+  // Charger iris.csv
+  d3.csv("iris.csv", d=>{
+    return {
+      sepalLength: +d.sepalLength,
+      sepalWidth: +d.sepalWidth,
+      petalLength: +d.petalLength,
+      petalWidth: +d.petalWidth,
+      species: d.species
+    };
+  }).then(data=>{
+    // 1. CALCUL DES STATISTIQUES STATIQUES
+    const speciesList = Array.from(new Set(data.map(d=>d.species)));
+
+    // Calcul des statistiques (utilisées comme paramètres de la distribution mère)
+    let stats = speciesList.map(sp=>{
+      const values = data.filter(d=>d.species===sp).map(d=>d.sepalLength);
+      const n = values.length;
+      const mean = d3.mean(values); // Moyenne réelle (Population Mean mu)
+      const std = d3.deviation(values);
+      const stderr = std / Math.sqrt(n); // Erreur-type (Standard Error SE)
+      return {species: sp, n, mean, std, stderr, currentMean: mean}; // currentMean est la moyenne tirée
+    });
+
+    // 2. ÉCHELLES ET AXES
+    const xMin = d3.min(stats, d=>d.mean - 4*d.stderr);
+    const xMax = d3.max(stats, d=>d.mean + 4*d.stderr);
+    const xScale = d3.scaleLinear().domain([xMin, xMax]).range([0,width]).nice();
+    const yScale = d3.scaleBand().domain(speciesList).range([0,height]).padding(0.5);
+
+    svg.append("g")
+      .attr("transform", `translate(0,${height})`)
+      .call(d3.axisBottom(xScale));
+    svg.append("g")
+      .call(d3.axisLeft(yScale));
+
+    // Titres des axes (identiques)
+    svg.append("text")
+        .attr("class", "x label")
+        .attr("text-anchor", "middle")
+        .attr("x", width / 2)
+        .attr("y", height + margin.bottom - 10)
+        .text("sepalLength (cm)");
+
+    svg.append("text")
+        .attr("class", "y label")
+        .attr("text-anchor", "middle")
+        .attr("transform", "rotate(-90)")
+        .attr("y", -margin.left + 20)
+        .attr("x", -height / 2)
+        .text("Espèce");
+    
+    // Ligne de la vraie moyenne populationnelle (mu) pour référence : SUPPRIMÉE ICI
+    /*     svg.append("line")
+        .attr("x1", xScale(stats[0].mean))
+        .attr("x2", xScale(stats[0].mean))
+        .attr("y1", -margin.top + 10)
+        .attr("y2", height + 5)
+        .attr("stroke", "#000000")
+        .attr("stroke-dasharray", "3,3")
+        .attr("stroke-width", 1)
+        .style("opacity", 0.5);
+    */
+
+
+    // 3. TRACER LES POINTS MOYENS INITIAUX (DYNAMIQUES)
+    const meanDots = svg.selectAll("circle.mean-dot")
+      .data(stats, d => d.species)
+      .join("circle")
+      .attr("class", "mean-dot") // Ajout d'une classe pour cibler
+      .attr("cx", d=>xScale(d.mean))
+      .attr("cy", d=>yScale(d.species) + yScale.bandwidth()/2)
+      .attr("r", 7)
+      .attr("fill", "#ff7f7f") // Couleur du point moyen (Bleu foncé)
+      .attr("stroke", "white")
+      .attr("stroke-width", 2)
+      .on("mouseover", function(event, d) {
+          // Afficher le tooltip avec la moyenne tirée (currentMean)
+          tooltip.transition()
+              .duration(200)
+              .style("opacity", 0.9);
+          // Remplir le tooltip avec les données
+          tooltip.html(`**Espèce:** ${d.species}<br/>` +
+                       `**Moyenne Échantillonnée:** ${d.currentMean.toFixed(3)}<br/>` +
+                       `<hr style="margin: 4px 0;"/>` +
+                       `Moyenne (Réelle $\\mu$): ${d.mean.toFixed(3)}<br/>` +
+                       `Erreur-Type (SE): ${d.stderr.toFixed(3)}`)
+      })
+      .on("mousemove", function(event) {
+          // Déplacer le tooltip
+          tooltip.style("left", (event.pageX + 10) + "px")
+              .style("top", (event.pageY - 28) + "px");
+      })
+      .on("mouseout", function(d) {
+          // Cacher le tooltip
+          tooltip.transition()
+              .duration(500)
+              .style("opacity", 0);
+      });
+
+    // 4. FONCTION DE MISE À JOUR DYNAMIQUE (Animation)
+    function updateMeans() {
+      stats.forEach(d => {
+        // Tirage aléatoire de la nouvelle moyenne à partir de la distribution normale
+        d.currentMean = jStat.normal.sample(d.mean, d.stderr);
+      });
+
+      // Mise à jour et transition des points
+      meanDots
+        .data(stats, d => d.species)
+        .transition()
+        .duration(400) // Transition de 400ms pour une animation fluide
+        .attr("cx", d => xScale(d.currentMean));
+    }
+
+    // 5. DÉMARRER L'INTERVALLE
+    setInterval(updateMeans, 500);
+
+    // 6. LÉGENDE (Mise à jour: suppression de la moyenne réelle)
+    const legendX = width + 20;
+    let legendY = 20;
+
+    // Point moyen dynamique dans la légende
+    svg.append("circle").attr("cx", legendX + 10).attr("cy", legendY).attr("r", 7).attr("fill", "#ff7f7f").attr("stroke", "white").attr("stroke-width", 2);
+    svg.append("text").attr("x", legendX + 28).attr("y", legendY + 4).attr("font-size", "12px").text("Moyenne Échantillonnée (dynamique)");
+    // La partie de la légende pour la ligne pointillée est supprimée également.
+
+
+  }).catch(err=>console.error(err));
+  </script>
+</body>
+</html>

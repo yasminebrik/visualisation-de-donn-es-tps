@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Time Series with Smoothing Methods</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/numeric/1.2.6/numeric.min.js"></script>
+  <!-- science.js pour LOWESS -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/science.js/1.9.3/science.min.js"></script>
+   <script src="./science.v1.js"></script>
+</head>
+<body>
+  <div id="container"></div>
+
+  <script>
+  const margin = {top: 50, right: 200, bottom: 50, left: 60};
+  const width = 960 - margin.left - margin.right;
+  const height = 600 - margin.top - margin.bottom;
+
+  const svg = d3.select("#container")
+      .append("svg")
+      .attr("width", width + margin.left + margin.right)
+      .attr("height", height + margin.top + margin.bottom)
+      .append("g")
+      .attr("transform", `translate(${margin.left},${margin.top})`);
+
+  d3.csv("data.csv").then(data => {
+      
+      const parsedData = data.map(d => ({
+          time: +d.time,
+          value: +d.value
+      }));
+
+      const x = d3.scaleLinear()
+          .domain(d3.extent(parsedData, d => d.time))
+          .range([0, width]);
+
+      const y = d3.scaleLinear()
+          .domain([d3.min(parsedData, d => d.value) - 5, d3.max(parsedData, d => d.value) + 5])
+          .range([height, 0]);
+
+      svg.append("g")
+          .attr("transform", `translate(0,${height})`)
+          .call(d3.axisBottom(x).tickFormat(d3.format("d"))); 
+
+      svg.append("g")
+          .call(d3.axisLeft(y));
+
+      svg.append("text")
+          .attr("text-anchor", "end")
+          .attr("x", width)
+          .attr("y", height + 40)
+          .text("Year");
+
+      svg.append("text")
+          .attr("text-anchor", "end")
+          .attr("transform", "rotate(-90)")
+          .attr("y", -40)
+          .attr("x", 0)
+          .text("Winning Time (minutes)");
+
+      svg.selectAll("circle")
+          .data(parsedData)
+          .enter()
+          .append("circle")
+          .attr("cx", d => x(d.time))
+          .attr("cy", d => y(d.value))
+          .attr("r", 3)
+          .attr("fill", "black")
+          .attr("opacity", 0.7);
+
+      function centeredMovingAverage(data, k) {
+          const half = Math.floor(k / 2);
+          return data.map((d, i) => {
+              if (i < half || i >= data.length - half) return null;
+              const subset = data.slice(i - half, i + half + 1);
+              const mean = d3.mean(subset, d => d.value);
+              return { time: d.time, value: mean };
+          }).filter(d => d !== null);
+      }
+
+      function oneSidedMovingAverage(data, k) {
+          return data.map((d, i) => {
+              if (i < k - 1) return null;
+              const subset = data.slice(i - k + 1, i + 1);
+              const mean = d3.mean(subset, d => d.value);
+              return { time: d.time, value: mean };
+          }).filter(d => d !== null);
+      }
+
+      function gaussianKernelSmoothing(data, sigma) {
+          const range = Math.ceil(3 * sigma);
+          return data.map((d, i) => {
+              if (i < range || i >= data.length - range) return null;
+              let weightSum = 0;
+              let valueSum = 0;
+              const start = i - range;
+              const end = i + range + 1;
+              for (let j = start; j < end; j++) {
+                  const dist = i - j;
+                  const weight = Math.exp(-(dist * dist) / (2 * sigma * sigma));
+                  weightSum += weight;
+                  valueSum += weight * data[j].value;
+              }
+              return { time: d.time, value: valueSum / weightSum };
+          }).filter(d => d !== null); 
+      }
+
+      function doubleExponentialSmoothing(data, alpha, beta) {
+          if (data.length < 2) return data;
+          const result = [];
+          let s = data[0].value;
+          let b = data[1].value - data[0].value; 
+          result.push({ time: data[0].time, value: s });
+          for (let i = 1; i < data.length; i++) {
+              const val = data[i].value;
+              const oldS = s;
+              s = alpha * val + (1 - alpha) * (s + b);
+              b = beta * (s - oldS) + (1 - beta) * b;
+              result.push({ time: data[i].time, value: s });
+          }
+          return result;
+      }
+
+      function calculateLowess(data, bandwidth) {
+          if (typeof science === 'undefined' || !science.stats || !science.stats.loess) {
+              console.warn("science.js library not found. Skipping LOWESS.");
+              return [];
+          }
+          const loess = science.stats.loess().bandwidth(bandwidth);
+          const xValues = data.map(d => d.time);
+          const yValues = data.map(d => d.value);
+          const smoothed = loess(xValues, yValues);
+          return xValues.map((t, i) => ({ time: t, value: smoothed[i] }));
+      }
+
+      const k = 5; 
+      const cmaData = centeredMovingAverage(parsedData, k);
+      const osmaData = oneSidedMovingAverage(parsedData, k);
+      const gaussianData = gaussianKernelSmoothing(parsedData, 0.66);
+      const desData = doubleExponentialSmoothing(parsedData, 0.4, 0.3);
+      const lowessData = calculateLowess(parsedData, 0.30);
+
+      const line = d3.line()
+          .x(d => x(d.time))
+          .y(d => y(d.value));
+
+      const series = [
+          { name: "Centered Moving Avg (k=5)", data: cmaData, color: "#e41a1c" }, 
+          { name: "One-sided Moving Avg (k=5)", data: osmaData, color: "#377eb8" }, 
+          { name: "Gaussian Kernel (σ=0.66)", data: gaussianData, color: "#4daf4a" }, 
+          { name: "Double Exp. Smoothing", data: desData, color: "#984ea3" }, 
+          { name: "LOWESS (bw=0.30)", data: lowessData, color: "#ff7f00" } 
+      ];
+
+      series.forEach(s => {
+          if (s.data.length > 0) {
+              svg.append("path")
+                  .datum(s.data)
+                  .attr("fill", "none")
+                  .attr("stroke", s.color)
+                  .attr("stroke-width", 2)
+                  .attr("d", line)
+                  .attr("class", "line-series"); 
+          }
+      });
+
+      const legend = svg.append("g")
+          .attr("transform", `translate(${width + 20}, 0)`);
+
+      legend.append("text")
+          .attr("x", 0)
+          .attr("y", -10)
+          .style("font-weight", "bold")
+          .text("Smoothing Methods");
+
+      series.forEach((s, i) => {
+          const g = legend.append("g")
+              .attr("transform", `translate(0, ${i * 25})`);
+          g.append("line")
+              .attr("x1", 0)
+              .attr("x2", 20)
+              .attr("y1", 5)
+              .attr("y2", 5)
+              .attr("stroke", s.color)
+              .attr("stroke-width", 2);
+          g.append("text")
+              .attr("x", 25)
+              .attr("y", 9)
+              .style("font-family", "sans-serif")
+              .style("font-size", "12px")
+              .text(s.name);
+      });
+
+      const gOrig = legend.append("g")
+          .attr("transform", `translate(0, ${series.length * 25})`);
+      gOrig.append("circle")
+          .attr("cx", 10)
+          .attr("cy", 5)
+          .attr("r", 3)
+          .attr("fill", "black");
+      gOrig.append("text")
+          .attr("x", 25)
+          .attr("y", 9)
+          .style("font-family", "sans-serif")
+          .style("font-size", "12px")
+          .text("Original Data");
+
+  }).catch(error => {
+      console.error("Error loading data:", error);
+  });
+  </script>
+</body>
+</html>

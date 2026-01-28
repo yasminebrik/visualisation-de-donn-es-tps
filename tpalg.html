@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <title>Carte des Frontières entre Wilayas (Algérie)</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+</head>
+<body>
+  <svg id="svg"></svg>
+
+  <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+  <script src="https://unpkg.com/topojson-client@3"></script>
+
+  <script>
+  const width = 1000;
+  const height = 820;
+  const titleHeight = 60; // espace réservé pour le titre
+
+  const svg = d3.select("#svg")
+                .attr("width", width)
+                .attr("height", height);
+
+  /*** TITRE (ne sera plus superposé) ***/
+  svg.append("text")
+     .attr("x", width / 2)
+     .attr("y", 40)
+     .attr("text-anchor", "middle")
+     .attr("font-family", "sans-serif")
+     .attr("font-size", "26px")
+     .attr("font-weight", "bold")
+     .text("Carte des Frontières entre Wilayas d’Algérie");
+
+  /*** Groupe pour décaler toute la carte vers le bas ***/
+  const mapGroup = svg.append("g")
+                      .attr("id", "map")
+                      .attr("transform", `translate(0, ${titleHeight})`);
+
+  function decodeArc(arc, transform) {
+    const sx = transform.scale[0], sy = transform.scale[1];
+    const tx = transform.translate[0], ty = transform.translate[1];
+    const coords = [];
+    let x = 0, y = 0;
+    for (let i = 0; i < arc.length; i++) {
+      x += arc[i][0];
+      y += arc[i][1];
+      coords.push([x * sx + tx, y * sy + ty]);
+    }
+    return coords;
+  }
+
+  function arcColor(i) {
+    const hue = (i * 137.508) % 360;
+    return `hsl(${hue} 80% 45%)`;
+  }
+
+  d3.json("algeria.json").then(topology => {
+    const countries = topojson.feature(topology, topology.objects.countries);
+
+    /*** Projection ajustée à la nouvelle hauteur (sans le titre) ***/
+    const projection = d3.geoMercator()
+                         .fitSize([width, height - titleHeight - 20], countries);
+
+    const path = d3.geoPath(projection);
+
+    const arcUsage = new Map();
+    const geoms = topology.objects.countries.geometries;
+
+    geoms.forEach((geom, geomIdx) => {
+      const name = geom.properties?.NAME_1 || geom.properties?.NAME_0 || ("g" + geomIdx);
+
+      function walkArcs(arcs) {
+        if (!Array.isArray(arcs)) return;
+        if (typeof arcs[0] === "number") {
+          arcs.forEach(a => {
+            const abs = a >= 0 ? a : -a - 1;
+            if (!arcUsage.has(abs)) arcUsage.set(abs, new Set());
+            arcUsage.get(abs).add(name);
+          });
+        } else {
+          arcs.forEach(walkArcs);
+        }
+      }
+      walkArcs(geom.arcs);
+    });
+
+    const transform = topology.transform;
+    const decodedArcs = topology.arcs.map((arc, i) => decodeArc(arc, transform));
+
+    /*** Polygones (wilayas) — contours ***/
+    mapGroup.append("g")
+      .attr("id", "polygons")
+      .selectAll("path")
+      .data(countries.features)
+      .join("path")
+      .attr("d", path)
+      .attr("fill", "none")
+      .attr("stroke", "#666")
+      .attr("stroke-width", 0.6)
+      .attr("opacity", 0.6);
+
+    /*** Arcs colorés ***/
+    const arcGeo = decodedArcs.map((coords, i) => ({
+      type: "Feature",
+      id: i,
+      geometry: { type: "LineString", coordinates: coords },
+      properties: {
+        arcIndex: i,
+        usedBy: arcUsage.has(i) ? [...arcUsage.get(i)] : []
+      }
+    }));
+
+    arcGeo.sort((a, b) => b.properties.usedBy.length - a.properties.usedBy.length);
+
+    const arcsGroup = mapGroup.append("g").attr("id", "arcs");
+
+    arcsGroup.selectAll("path")
+      .data(arcGeo)
+      .join("path")
+      .attr("d", d => path(d))
+      .attr("fill", "none")
+      .attr("stroke", d => {
+        const users = d.properties.usedBy;
+        return users.length >= 2 ? arcColor(d.properties.arcIndex)
+                                 : (users.length === 1 ? "#bbb" : "#ddd");
+      })
+      .attr("stroke-width", d => d.properties.usedBy.length >= 2 ? 2.2 : 1.0)
+      .attr("stroke-linejoin", "round")
+      .attr("stroke-linecap", "round")
+      .attr("opacity", 0.95);
+
+    const coloredCount = arcGeo.filter(a => a.properties.usedBy.length >= 2).length;
+
+    mapGroup.append("text")
+      .attr("x", 12)
+      .attr("y", height - titleHeight - 20)
+      .attr("font-family", "sans-serif")
+      .attr("font-size", 12)
+      .text(`Arcs partagés (frontières colorées) : ${coloredCount}`);
+
+  });
+  </script>
+</body>
+</html>

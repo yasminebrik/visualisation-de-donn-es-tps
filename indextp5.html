@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>Density Plot Titanic </title>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+</head>
+<body>
+  <svg width="1200" height="600" style="background-color:#f9f9f9;"></svg>
+
+  <script>
+    const svg = d3.select("svg");
+    const width = +svg.attr("width") - 150;
+    const height = +svg.attr("height") - 150;
+    const margin = { top: 80, right: 50, bottom: 80, left: 80 };
+
+    // Noyau gaus
+    function gaussianKernel(t) {
+      return (1 / Math.sqrt(2 * Math.PI)) * Math.exp(-0.5 * t * t);
+    }
+
+    
+    function kde(kernel, X, data, h) {
+      return X.map(x => {
+        const sum = d3.sum(data, d => kernel((x - d) / h));
+        return { x: x, y: sum / (data.length * h) };
+      });
+    }
+
+    
+    d3.csv("titanic-data.csv").then(data => {
+      data.forEach(d => d.Age = +d.Age);
+      const males = data.filter(d => d.Gender === "male" && !isNaN(d.Age)).map(d => d.Age);
+      const females = data.filter(d => d.Gender === "female" && !isNaN(d.Age)).map(d => d.Age);
+
+      const xMin = d3.min(data, d => d.Age);
+      const xMax = d3.max(data, d => d.Age);
+      const step = 0.5;
+      const X = d3.range(xMin, xMax + step, step);
+      const h = 2.0;
+
+      const densityMale = kde(gaussianKernel, X, males, h);
+      const densityFemale = kde(gaussianKernel, X, females, h);
+
+      const xScale = d3.scaleLinear()
+        .domain([xMin, xMax])
+        .range([margin.left, width - margin.right]);
+
+      const yMax = d3.max([
+        d3.max(densityMale, d => d.y),
+        d3.max(densityFemale, d => d.y)
+      ]);
+
+      const yScale = d3.scaleLinear()
+        .domain([0, yMax])
+        .range([height - margin.bottom, margin.top]);
+
+      
+      svg.append("g")
+        .attr("transform", `translate(0,${height - margin.bottom})`)
+        .call(d3.axisBottom(xScale).ticks(15))
+        .attr("font-size", "14px");
+
+      svg.append("g")
+        .attr("transform", `translate(${margin.left},0)`)
+        .call(d3.axisLeft(yScale).ticks(10))
+        .attr("font-size", "14px");
+
+      
+      const area = d3.area()
+        .x(d => xScale(d.x))
+        .y0(yScale(0))
+        .y1(d => yScale(d.y))
+        .curve(d3.curveBasis);  
+
+      
+      svg.append("path")
+        .datum(densityMale)
+        .attr("fill", "steelblue")
+        .attr("fill-opacity", 0.4)
+        .attr("stroke", "steelblue")
+        .attr("stroke-width", 2)
+        .attr("d", area);
+
+      
+      svg.append("path")
+        .datum(densityFemale)
+        .attr("fill", "deeppink")
+        .attr("fill-opacity", 0.4)
+        .attr("stroke", "deeppink")
+        .attr("stroke-width", 2)
+        .attr("d", area);
+
+      
+      const legend = svg.append("g")
+        .attr("transform", `translate(${width - 200}, ${margin.top})`);
+
+      legend.append("circle").attr("r", 8).attr("fill", "steelblue");
+      legend.append("text").attr("x", 20).attr("y", 5).text("Hommes").attr("font-size", "16px");
+
+      legend.append("circle").attr("cy", 30).attr("r", 8).attr("fill", "deeppink");
+      legend.append("text").attr("x", 20).attr("y", 35).text("Femmes").attr("font-size", "16px");
+
+      
+      svg.append("text")
+        .attr("x", width / 2)
+        .attr("y", 40)
+        .attr("text-anchor", "middle")
+        .attr("font-size", "24px")
+        .attr("font-weight", "bold")
+        .text("Densité de l'âge (KDE avec noyau gaussien)");
+
+      
+      svg.append("text")
+        .attr("x", width / 2)
+        .attr("y", height - 30)
+        .attr("text-anchor", "middle")
+        .attr("font-size", "18px")
+        .text("Âge");
+
+      svg.append("text")
+        .attr("transform", "rotate(-90)")
+        .attr("x", -height / 2)
+        .attr("y", 30)
+        .attr("text-anchor", "middle")
+        .attr("font-size", "18px")
+        .text("Densité estimée");
+    });
+  </script>
+</body>
+</html>

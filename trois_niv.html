@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Treemap Coffee</title>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<style>
+ body {
+   font-family: Arial, sans-serif;
+ }
+ .node rect {
+   stroke-width: 3;
+ }
+</style>
+</head>
+<body>
+
+<h2>Treemap Coffee — Roast → Country → Year</h2>
+<div id="treemap"></div>
+
+<script>
+// -----------------------------------------------------------
+// 1) Charger
+// -----------------------------------------------------------
+d3.csv("coffee_analysis.csv").then(data => {
+
+    // -----------------------------------------------------------
+    // 2) Nettoyage + valeurs manquantes + extraction de l'année
+    // -----------------------------------------------------------
+    data.forEach(d => {
+
+        // Roast
+        d.roast = d.roast?.trim() !== "" ? d.roast : "Unknown Roast";
+
+        // Country
+        d.loc_country = d.loc_country?.trim() !== "" ? d.loc_country : "Unknown Country";
+
+        // Year extraction
+        let raw = d.review_date ? d.review_date.toString().trim() : "";
+        let year = raw.substring(0,4);
+        d.year = /^\d{4}$/.test(year) ? year : "Unknown Year";
+
+        // Value for treemap (1 per sample)
+        d.value = 1;
+    });
+
+    // -----------------------------------------------------------
+    // 3) Grouping imbriqué Roast → Country → Year
+    // -----------------------------------------------------------
+    const grouped = d3.group(
+        data,
+        d => d.roast,
+        d => d.loc_country,
+        d => d.year
+    );
+
+    // -----------------------------------------------------------
+    // 4) Fonction récursive pour transformer en hiérarchie
+    // -----------------------------------------------------------
+    function buildHierarchy(group){
+        return Array.from(group, ([key, value]) => {
+            if (value instanceof Map) {
+                return {
+                    name: key,
+                    children: buildHierarchy(value)
+                };
+            } else {
+                return {
+                    name: key,
+                    value: value.length,
+                    items: value
+                };
+            }
+        });
+    }
+
+    const rootData = { name: "root", children: buildHierarchy(grouped) };
+
+    // -----------------------------------------------------------
+    // 5) Hiérarchie D3 + Treemap
+    // -----------------------------------------------------------
+    const root = d3.hierarchy(rootData)
+        .sum(d => d.value || 0)
+        .sort((a,b) => b.value - a.value);
+
+    const width = 1000;
+    const height = 600;
+
+    d3.treemap()
+        .size([width, height])
+        .paddingOuter(3)
+        .paddingTop(20)
+        .paddingInner(2)(root);
+
+    // -----------------------------------------------------------
+    // 6) Couleurs
+    //    - Feuilles (année) : couleur selon country
+    //    - Contour : couleur selon roast
+    // -----------------------------------------------------------
+
+    const roastColors = {
+        "Light": "#ffcc00",
+        "Medium": "#ff8800",
+        "Dark": "#663300",
+        "Unknown Roast": "#999999"
+    };
+
+    // Couleur du rectangle = couleur du country (hash color)
+    function countryColor(country) {
+        let hash = 0;
+        for (let i = 0; i < country.length; i++) {
+            hash = country.charCodeAt(i) + ((hash << 5) - hash);
+        }
+        const r = (hash & 0xFF);
+        const g = ((hash >> 8) & 0xFF);
+        const b = ((hash >> 16) & 0xFF);
+        return `rgb(${r},${g},${b})`;
+    }
+
+    const svg = d3.select("#treemap")
+        .append("svg")
+        .attr("width", width)
+        .attr("height", height);
+
+    const nodes = svg.selectAll("g")
+        .data(root.leaves())
+        .enter()
+        .append("g")
+        .attr("transform", d => `translate(${d.x0},${d.y0})`);
+
+    // -----------------------------------------------------------
+    // 7) Rectangles
+    // -----------------------------------------------------------
+    nodes.append("rect")
+        .attr("width", d => d.x1 - d.x0)
+        .attr("height", d => d.y1 - d.y0)
+        .attr("fill", d => countryColor(d.parent.data.name)) // country
+        .attr("stroke", d => roastColors[d.parent.parent.data.name] || "#000") // roast
+        .on("mouseover", function() { d3.select(this).attr("stroke-width", 6); })
+        .on("mouseout", function() { d3.select(this).attr("stroke-width", 3); });
+
+    // -----------------------------------------------------------
+    // 8) Labels (only for year)
+    // -----------------------------------------------------------
+    nodes.append("text")
+        .attr("x", 4)
+        .attr("y", 14)
+        .text(d => d.data.name)
+        .attr("fill", "white")
+        .attr("font-size", "12px");
+
+});
+</script>
+
+</body>
+</html>

@@ -1,0 +1,140 @@
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/numeric/1.2.6/numeric.min.js"></script>
+
+<div id="container"></div>
+
+<script>
+const main = async (container) => {
+  const data = await d3.csv("./glass.csv");
+
+  const width = 900;
+  const height = 900;
+  const margin = { top: 50, right: 50, bottom: 50, left: 50 };
+
+  const columns = ["RI", "Na", "Mg", "Al", "Si", "K", "Ca", "Ba", "Fe"];
+  const matrix = data.map((d) => columns.map((col) => +d[col]));
+
+  // ---- STANDARDISATION ----
+  const means = numeric.div(numeric.add.apply(null, matrix), matrix.length);
+  const stdDevs = numeric.sqrt(
+    numeric.div(
+      numeric.add.apply(
+        null,
+        matrix.map((row) => numeric.pow(numeric.sub(row, means), 2))
+      ),
+      matrix.length
+    )
+  );
+  const Z = matrix.map((row) => numeric.div(numeric.sub(row, means), stdDevs));
+
+  // ---- COVARIANCE MATRIX ----
+  const covariance = numeric.div(
+    numeric.dotMMbig(numeric.transpose(Z), Z),
+    matrix.length
+  );
+
+  // ---- EIGEN ----
+  const eig = numeric.eig(covariance);
+  const eigenvalues = eig.lambda.x;
+  const eigenvectors = eig.E.x;
+
+  // ---- SORT EIGEN ----
+  const pairs = eigenvalues.map((v, i) => ({ v, i }));
+  pairs.sort((a, b) => b.v - a.v);
+
+  const sortedEigenvectors = pairs.map((p) =>
+    eigenvectors.map((row) => row[p.i])
+  );
+
+  // ---- PC1 & PC2 eigenvectors (loadings) ----
+  const ev1 = sortedEigenvectors[0];
+  const ev2 = sortedEigenvectors[1];
+
+  // ---- SCALES ----
+  const scale = d3
+    .scaleLinear()
+    .domain([-1, 1])
+    .range([margin.left, width - margin.right]);
+
+  const svg = d3
+    .select(container)
+    .append("svg")
+    .attr("width", width)
+    .attr("height", height);
+
+  const g = svg.append("g");
+
+  // ---- AXES ----
+  g.append("g")
+    .attr("transform", `translate(0,${height / 2})`)
+    .call(d3.axisBottom(scale));
+
+  g.append("g")
+    .attr("transform", `translate(${width / 2},0)` )
+    .call(d3.axisLeft(scale));
+
+  // ---- TITLE ----
+  g.append("text")
+    .attr("x", width / 2)
+    .attr("y", margin.top - 20)
+    .attr("text-anchor", "middle")
+    .text("Contribution des variables aux composantes principales (PC1 / PC2)")
+    .attr("font-size", "18px")
+    .attr("font-family", "Arial");
+
+  // ---- ARROW MARKER ----
+  svg.append("defs")
+    .append("marker")
+    .attr("id", "arrow")
+    .attr("viewBox", "0 0 10 10")
+    .attr("refX", 5)
+    .attr("refY", 5)
+    .attr("markerWidth", 6)
+    .attr("markerHeight", 6)
+    .attr("orient", "auto")
+    .append("path")
+    .attr("d", "M 0 0 L 10 5 L 0 10 z")
+    .attr("fill", "red");
+
+  // ---- DRAW LOADINGS (VECTEURS) ----
+  columns.forEach((col, i) => {
+    const x = ev1[i];
+    const y = ev2[i];
+
+    // arrow
+    g.append("line")
+      .attr("x1", scale(0))
+      .attr("y1", scale(0))
+      .attr("x2", scale(x))
+      .attr("y2", scale(-y))
+      .attr("stroke", "red")
+      .attr("stroke-width", 2)
+      .attr("marker-end", "url(#arrow)");
+
+    // label
+    g.append("text")
+      .attr("x", scale(x) + 5)
+      .attr("y", scale(-y) - 5)
+      .text(col)
+      .attr("font-size", "14px")
+      .attr("font-family", "Arial");
+  });
+
+  // Header
+ 
+
+  // Body
+  const tbody = table.append("tbody");
+
+  columns.forEach((col, i) => {
+    tbody.append("tr").html(`
+      <td style="border:1px solid #999; padding:6px;">${col}</td>
+      <td style="border:1px solid #999; padding:6px;">${ev1[i].toFixed(4)}</td>
+      <td style="border:1px solid #999; padding:6px;">${ev2[i].toFixed(4)}</td>
+    `);
+  });
+
+};
+
+main(document.getElementById("container"));
+</script>

@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Corelogram Full Screen</title>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+</head>
+
+<body style="margin:0; padding:0; overflow:hidden;">
+
+<script>
+d3.csv("glass.csv", d => {
+  const cols = ["RI","Na","Mg","Al","Si","K","Ca","Ba","Fe"];
+  cols.forEach(c => d[c] = +d[c]);
+  return d;
+}).then(data => {
+
+  const features = ["RI","Na","Mg","Al","Si","K","Ca","Ba","Fe"];
+
+  // FULL SCREEN SIZE
+  const width = window.innerWidth;
+  const height = window.innerHeight;
+
+  const svg = d3.select("body").append("svg")
+    .attr("width", width)
+    .attr("height", height);
+
+  const cellSize = Math.min(width, height) / 11;  // large adaptable cells
+  const offset = cellSize * 1.2;
+
+  // Standardization
+  const standardized = data.map(row => {
+    const out = {};
+    features.forEach(f => {
+      const vals = data.map(r => r[f]);
+      const mean = d3.mean(vals);
+      const sd = d3.deviation(vals);
+      out[f] = (row[f] - mean) / sd;
+    });
+    return out;
+  });
+
+  // Correlation matrix
+  const corr = [];
+  for (let i = 0; i < features.length; i++) {
+    corr[i] = [];
+    for (let j = 0; j < features.length; j++) {
+      const a = standardized.map(r => r[features[i]]);
+      const b = standardized.map(r => r[features[j]]);
+      corr[i][j] = d3.sum(a.map((v, k) => v * b[k])) / (a.length - 1);
+    }
+  }
+
+  // Orders
+  const rowOrder = ["Fe","Ba","Ca","K","Si","Al","Mg","Na","RI"];
+  const colOrder = ["RI","Na","Mg","Al","Si","K","Ca","Ba"];
+
+  // Color scale
+  const color = d3.scaleLinear()
+    .domain([-1, 0, 1])
+    .range(["#2c7bb6", "#ffffbf", "#d7191c"]);
+
+  // Circle size
+  const size = d3.scaleLinear()
+    .domain([0, 1])
+    .range([cellSize * 0.15, cellSize * 0.45]);
+
+  // Draw circles
+  rowOrder.forEach((rFeat, i) => {
+    colOrder.forEach((cFeat, j) => {
+      const rIndex = features.indexOf(rFeat);
+      const cIndex = features.indexOf(cFeat);
+      const val = corr[rIndex][cIndex];
+
+      if (features.indexOf(rFeat) < features.indexOf(cFeat)) return;
+
+      svg.append("circle")
+        .attr("cx", offset + j * cellSize)
+        .attr("cy", offset + i * cellSize)
+        .attr("r", size(Math.abs(val)))
+        .attr("fill", color(val));
+    });
+  });
+
+  // Labels (big font)
+  colOrder.forEach((f, j) => {
+    svg.append("text")
+      .attr("x", offset + j * cellSize)
+      .attr("y", offset - cellSize * 0.4)
+      .attr("text-anchor", "middle")
+      .style("font-size", cellSize * 0.3 + "px")
+      .text(f);
+  });
+
+  rowOrder.forEach((f, i) => {
+    svg.append("text")
+      .attr("x", offset - cellSize * 0.4)
+      .attr("y", offset + i * cellSize + cellSize * 0.1)
+      .attr("text-anchor", "end")
+      .style("font-size", cellSize * 0.3 + "px")
+      .text(f);
+  });
+
+});
+</script>
+
+</body>
+</html>

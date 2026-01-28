@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <title>PCA Glass Dataset</title>
+
+    <!-- D3.js -->
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+
+    <!-- numeric.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/numeric/1.2.6/numeric.min.js"></script>
+
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+      }
+    </style>
+  </head>
+
+  <body>
+    <h2>PCA – Glass Dataset</h2>
+    <div id="container"></div>
+
+    <script>
+      const main = async (container) => {
+        const data = await d3.csv("./glass.csv");
+
+        const width = 1200;
+        const height = 800;
+        const margin = { top: 50, right: 100, bottom: 60, left: 100 };
+
+        // Colonnes
+        const columns = ["RI", "Na", "Mg", "Al", "Si", "K", "Ca", "Ba", "Fe"];
+        const matrix = data.map((d) => columns.map((col) => +d[col]));
+
+        // === STANDARDISATION ===
+        const means = numeric.div(numeric.add.apply(null, matrix), matrix.length);
+
+        const stdDevs = numeric.sqrt(
+          numeric.div(
+            numeric.add.apply(
+              null,
+              matrix.map((row) => numeric.pow(numeric.sub(row, means), 2))
+            ),
+            matrix.length
+          )
+        );
+
+        const standardizedMatrix = matrix.map((row) =>
+          numeric.div(numeric.sub(row, means), stdDevs)
+        );
+
+        // === MATRICE DE COVARIANCE ===
+        const covarianceMatrix = numeric.div(
+          numeric.dotMMbig(
+            numeric.transpose(standardizedMatrix),
+            standardizedMatrix
+          ),
+          matrix.length
+        );
+
+        // === VALEURS PROPRES ===
+        const eigen = numeric.eig(covarianceMatrix);
+        const eigenvalues = eigen.lambda.x;
+        const eigenvectors = eigen.E.x;
+
+        const eigenPairs = eigenvalues.map((v, i) => ({ val: v, idx: i }));
+        eigenPairs.sort((a, b) => b.val - a.val);
+
+        const sortedEigenvectors = eigenPairs.map((p) =>
+          eigenvectors.map((row) => row[p.idx])
+        );
+
+        const eigenvector1 = sortedEigenvectors[0];
+        const eigenvector2 = sortedEigenvectors[1];
+
+        // === PROJECTION PCA ===
+        const PC1 = numeric.dot(standardizedMatrix, eigenvector1);
+        const PC2 = numeric.dot(standardizedMatrix, eigenvector2);
+
+        // === AXES ===
+        const xScale = d3
+          .scaleLinear()
+          .domain(d3.extent(PC1))
+          .range([margin.left, width - margin.right]);
+
+        const yScale = d3
+          .scaleLinear()
+          .domain(d3.extent(PC2))
+          .range([height - margin.bottom, margin.top]);
+
+        const svg = d3
+          .select(container)
+          .append("svg")
+          .attr("width", width)
+          .attr("height", height);
+
+        // Axe X
+        svg
+          .append("g")
+          .attr("transform", `translate(0,${height - margin.bottom})`)
+          .call(d3.axisBottom(xScale));
+
+        // Axe Y
+        svg
+          .append("g")
+          .attr("transform", `translate(${margin.left},0)`)
+          .call(d3.axisLeft(yScale));
+
+        // Labels
+        svg
+          .append("text")
+          .attr("x", width / 2)
+          .attr("y", height - 10)
+          .attr("text-anchor", "middle")
+          .text("PCA1");
+
+        svg
+          .append("text")
+          .attr("transform", "rotate(-90)")
+          .attr("x", -height / 2)
+          .attr("y", 20)
+          .attr("text-anchor", "middle")
+          .text("PCA2");
+
+        // Titre
+        svg
+          .append("text")
+          .attr("x", width / 2)
+          .attr("y", margin.top - 20)
+          .attr("text-anchor", "middle")
+          .text("Scatter Plot PCA – PC1 vs PC2")
+          .attr("font-size", "18px")
+          .attr("font-weight", "bold");
+
+        // Couleurs
+        const color = d3.scaleOrdinal(d3.schemeCategory10);
+
+        // === POINTS ===
+        svg
+          .selectAll("circle")
+          .data(data)
+          .enter()
+          .append("circle")
+          .attr("cx", (_, i) => xScale(PC1[i])) // PC1 sur X
+          .attr("cy", (_, i) => yScale(PC2[i])) // PC2 sur Y
+          .attr("r", 5)
+          .attr("fill", (d) => color(d.Type));
+
+        // === LÉGENDE ===
+        const legend = svg
+          .append("g")
+          .attr("transform", `translate(${width - 200}, ${margin.top})`);
+
+        const legendItems = [
+          "1 - building windows float processed",
+          "2 - building windows non-float processed",
+          "3 - vehicle windows float processed",
+          "4 - vehicle windows non-float processed",
+          "5 - containers",
+          "6 - tableware",
+          
+        ];
+
+        legendItems.forEach((label, i) => {
+          legend
+            .append("circle")
+            .attr("cx", 0)
+            .attr("cy", i * 20)
+            .attr("r", 5)
+            .attr("fill", color(i));
+
+          legend
+            .append("text")
+            .attr("x", 12)
+            .attr("y", i * 20)
+            .attr("dy", "0.35em")
+            .text(label)
+            .attr("font-size", "12px");
+        });
+      };
+
+      const container = document.getElementById("container");
+      main(container);
+
+      
+    </script>
+  </body>
+</html>

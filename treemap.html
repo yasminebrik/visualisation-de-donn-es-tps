@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <title>Treemap Coffee Analysis</title>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      margin: 20px;
+    }
+
+    #container {
+      position: relative;
+    }
+
+    .tooltip {
+      position: absolute;
+      background-color: white;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      padding: 8px;
+      box-shadow: 0px 4px 6px rgba(0, 0, 0, 0.1);
+      opacity: 0;
+      pointer-events: none;
+    }
+  </style>
+</head>
+
+<body>
+
+  <h2>Treemap coffee analysis</h2>
+
+  <div id="container"></div>
+
+  <script>const main = (container) => {
+  const width = 960;
+  const height = 500;
+
+  const svg = d3
+    .select(container)
+    .append("svg")
+    .attr("width", width)
+    .attr("height", height);
+
+  const tooltip = d3
+    .select(container)
+    .append("div")
+    .style("position", "absolute")
+    .style("background-color", "white")
+    .style("border", "1px solid #ccc")
+    .style("border-radius", "4px")
+    .style("padding", "8px")
+    .style("box-shadow", "0px 4px 6px rgba(0, 0, 0, 0.1)")
+    .style("opacity", 0)
+    .style("pointer-events", "none");
+
+  d3.csv("./coffee_analysis.csv").then((data) => {
+
+    // Nettoyage
+    data.forEach((d) => {
+      if (!d.roast) d.roast = "Unknown";
+      if (!d.loc_country) d.loc_country = "Unknown";
+    });
+
+    // Hiérarchie
+    const nestedData = d3.group(data, (d) => d.roast, (d) => d.loc_country);
+
+    const hierarchyData = {
+      name: "root",
+      children: Array.from(nestedData, ([roast, countries]) => ({
+        name: roast,
+        children: Array.from(countries, ([country, items]) => ({
+          name: country,
+          value: items.length,
+        })),
+      })),
+    };
+
+    const root = d3.hierarchy(hierarchyData)
+      .sum(d => d.value)
+      .sort((a, b) => b.value - a.value);
+
+    const treemap = d3.treemap()
+      .size([width, height])
+      .padding(1)
+      .round(true);
+
+    treemap(root);
+
+    // PAYS
+    const allCountries = Array.from(new Set(root.leaves().map(d => d.data.name)));
+    const countryColor = d3.scaleOrdinal()
+      .domain(allCountries)
+      .range(d3.schemeTableau10.concat(d3.schemeSet3)); 
+
+    // PALETTE contour
+    const allRoasts = Array.from(new Set(root.children.map(r => r.data.name)));
+    const roastColor = d3.scaleOrdinal()
+      .domain(allRoasts)
+      .range(d3.schemeCategory10);
+
+    // Groupes
+    const node = svg.selectAll("g")
+      .data(root.leaves())
+      .enter()
+      .append("g")
+      .attr("transform", d => `translate(${d.x0},${d.y0})`);
+
+    // RECTANGLES
+    node.append("rect")
+      .attr("width", d => d.x1 - d.x0)
+      .attr("height", d => d.y1 - d.y0)
+      .attr("fill", d => countryColor(d.data.name)) // 🎨 COULEUR = PAYS
+      .attr("stroke", d => roastColor(d.parent.data.name)) // 🟥 CONTOUR = ROAST
+      .attr("stroke-width", 3)
+      .on("mouseover", function(event, d) {
+        tooltip
+          .style("opacity", 1)
+          .html(`
+            <strong>Roast:</strong> ${d.parent.data.name}<br>
+            <strong>Country:</strong> ${d.data.name}<br>
+            <strong>Coffees:</strong> ${d.data.value}
+          `)
+          .style("left", `${event.pageX + 10}px`)
+          .style("top", `${event.pageY + 10}px`);
+
+        d3.select(this)
+          .attr("stroke-width", 6);
+      })
+      .on("mousemove", function(event) {
+        tooltip
+          .style("left", `${event.pageX + 10}px`)
+          .style("top", `${event.pageY + 10}px`);
+      })
+      .on("mouseout", function() {
+        tooltip.style("opacity", 0);
+        d3.select(this)
+          .attr("stroke-width", 3);
+      });
+
+    
+    
+  
+
+    
+    const legendRoasts = svg.append("g")
+      .attr("class", "legend-roasts")
+      .attr("transform", `translate(150, 20)`);
+
+    legendRoasts.selectAll("rect")
+      .data(allRoasts)
+      .enter()
+      .append("rect")
+      .attr("x", 0)
+      .attr("y", (d, i) => i * 20)
+      .attr("width", 15)
+      .attr("height", 15)
+      .attr("fill", "white")
+      .attr("stroke", d => roastColor(d))
+      .attr("stroke-width", 3);
+
+    legendRoasts.selectAll("text")
+      .data(allRoasts)
+      .enter()
+      .append("text")
+      .attr("x", 25)
+      .attr("y", (d, i) => i * 20 + 12)
+      .attr("font-size", "12px")
+      .text(d => d);
+
+  });
+};
+
+const container = document.getElementById("container");
+main(container);
+
+  </script>
+
+</body>
+</html>

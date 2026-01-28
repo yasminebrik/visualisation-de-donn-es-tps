@@ -1,0 +1,61 @@
+
+
+
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>Couleurs CSS nommées - D3.js</title>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+</head>
+<body>
+  <script>
+    const width = 1000;
+    const circleRadius = 20;
+    const margin = 40;
+    const columns = 14;
+    const cellHeight = 60; // espace entre lignes
+
+    // Création initiale du SVG (hauteur définie après lecture)
+    const svg = d3.select("body")
+      .append("svg")
+      .attr("width", width);
+
+    
+    d3.csv("named_colors_css.csv").then(data => {
+      // nombre de lignes nécessaires
+      const rows = Math.ceil(data.length / columns);
+      const totalHeight = margin + rows * cellHeight + 50;
+
+      /
+      svg.attr("height", totalHeight);
+
+      //toutes les couleurs
+      data.forEach((d, i) => {
+        const col = i % columns;
+        const row = Math.floor(i / columns);
+        const x = margin + col * 70;
+        const y = margin + row * cellHeight;
+
+      
+        svg.append("circle")
+          .attr("cx", x)
+          .attr("cy", y)
+          .attr("r", circleRadius)
+          .attr("fill", d.Hex)
+          .attr("stroke", "#333")
+          .attr("stroke-width", 0.4);
+
+        
+        svg.append("text")
+          .attr("x", x)
+          .attr("y", y + 35)
+          .attr("text-anchor", "middle")
+          .attr("font-size", "10px")
+          .text(d.Name);
+      });
+    });
+  </script>
+</body>
+</html>

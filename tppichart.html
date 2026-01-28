@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Pie Chart - Proportion de cafés</title>
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<style>
+  body { font-family: sans-serif; text-align: center; background: #f8f8f8; }
+  #container { width: 820px; height: 500px; margin: auto; }
+</style>
+</head>
+<body>
+
+<h2>Proportion</h2>
+<div id="container"></div>
+
+<script>
+// index.js - Pie chart proportions from coffee_analysis.csv (D3 v7)
+
+const categoryField = "roast"; 
+const width = 820;
+const height = 480;
+const margin = { top: 20, right: 180, bottom: 20, left: 20 };
+const radius = Math.min(width - margin.left - margin.right, height - margin.top - margin.bottom) / 2;
+
+// 🔵 FULL PIE (pas donut)
+const innerRadius = 0;  
+
+const svg = d3.select("#container")
+  .append("svg")
+  .attr("width", width)
+  .attr("height", height);
+
+const g = svg.append("g")
+  .attr("transform", `translate(${margin.left + (width - margin.left - margin.right) / 2}, ${margin.top + (height - margin.top - margin.bottom) / 2})`);
+
+svg.append("text")
+  .attr("x", margin.left + (width - margin.left - margin.right) / 2)
+  .attr("y", height - 5)
+  .attr("text-anchor", "middle")
+  .style("font-family", "sans-serif")
+  .style("font-size", "18px")
+  .style("font-weight", "700")
+  .text(`Proportion des lignes par "${categoryField}"`);
+
+const tooltip = d3.select("body")
+  .append("div")
+  .attr("class", "tooltip")
+  .style("position", "absolute")
+  .style("pointer-events", "none")
+  .style("padding", "8px 10px")
+  .style("background", "rgba(0,0,0,0.8)")
+  .style("color", "white")
+  .style("border-radius", "6px")
+  .style("font-size", "12px")
+  .style("display", "none");
+
+d3.csv("./coffee_analysis.csv", d3.autoType).then(data => {
+
+  const counts = Array.from(
+    d3.rollups(
+      data,
+      v => v.length,
+      d => (d[categoryField] == null || d[categoryField] === "") ? "Unknown" : String(d[categoryField])
+    ),
+    ([key, value]) => ({ key, value })
+  );
+
+  if (counts.length === 0) {
+    d3.select("#container").append("div")
+      .text("Aucune ligne trouvée dans coffee_analysis.csv ou colonne vide.")
+      .style("color", "red");
+    return;
+  }
+
+  counts.sort((a, b) => d3.descending(a.value, b.value));
+  const total = d3.sum(counts, d => d.value);
+
+  // 🎨 PALETTE PASTEL
+  const color = d3.scaleOrdinal()
+    .domain(counts.map(d => d.key))
+    .range([
+      "#AEC6CF", "#FFB5E8", "#B5EAD7", "#E2F0CB", "#FFDAC1",
+      "#C7CEEA", "#D5E8F6", "#F7D8BA", "#F2C6DE", "#D7ECD9",
+      "#F4E1A1", "#C8F3E3", "#FADADD", "#BEE3F8", "#F5E6CC"
+    ]);
+
+  const pie = d3.pie()
+    .sort(null)
+    .value(d => d.value);
+
+  const arc = d3.arc()
+    .innerRadius(innerRadius)
+    .outerRadius(radius);
+
+  const arcOver = d3.arc()
+    .innerRadius(innerRadius)
+    .outerRadius(radius + 10);
+
+  const arcs = g.selectAll(".arc")
+    .data(pie(counts))
+    .enter()
+    .append("g")
+    .attr("class", "arc")
+    .style("cursor", "pointer");
+
+  arcs.append("path")
+    .attr("d", arc)
+    .attr("fill", d => color(d.data.key))
+    .attr("stroke", "#fff")
+    .attr("stroke-width", 1)
+    .each(function(d) { this._current = d; })
+    .on("mouseover", function(event, d) {
+      d3.select(this).transition().duration(180).attr("d", arcOver);
+      tooltip.style("display", "block")
+        .html(`<strong>${d.data.key}</strong><br/>${d.data.value} / ${total} (${(d.data.value/total*100).toFixed(1)}%)`);
+    })
+    .on("mousemove", function(event) {
+      tooltip.style("left", (event.pageX + 12) + "px")
+             .style("top", (event.pageY + 12) + "px");
+    })
+    .on("mouseout", function() {
+      d3.select(this).transition().duration(180).attr("d", arc);
+      tooltip.style("display", "none");
+    });
+
+  const labelThreshold = 0.06;
+
+  arcs.filter(d => (d.data.value / total) > labelThreshold)
+    .append("text")
+    .attr("transform", d => `translate(${arc.centroid(d)})`)
+    .attr("dy", "0.35em")
+    .attr("text-anchor", "middle")
+    .style("font-family", "sans-serif")
+    .style("font-size", "11px")
+    .style("fill", "#444")
+    .text(d => `${(d.data.value/total*100).toFixed(0)}%`);
+
+  const legendX = margin.left + (width - margin.left - margin.right) / 2 + radius + 20;
+  const legendY = margin.top + (height - margin.top - margin.bottom) / 2 - radius;
+
+  const legend = svg.append("g")
+    .attr("transform", `translate(${legendX}, ${legendY})`);
+
+  const legendItem = legend.selectAll(".legend-item")
+    .data(counts)
+    .enter()
+    .append("g")
+    .attr("class", "legend-item")
+    .attr("transform", (d, i) => `translate(0, ${i * 22})`);
+
+  legendItem.append("rect")
+    .attr("width", 14)
+    .attr("height", 14)
+    .attr("rx", 3).attr("ry", 3)
+    .attr("fill", d => color(d.key))
+    .attr("stroke", "#555");
+
+  legendItem.append("text")
+    .attr("x", 20)
+    .attr("y", 11)
+    .style("font-size", "12px")
+    .text(d => `${d.key} — ${d.value} (${(d.value/total*100).toFixed(1)}%)`);
+
+}).catch(err => {
+  console.error("Erreur fichier CSV :", err);
+  d3.select("#container").append("div")
+    .text("Erreur lors du chargement de coffee_analysis.csv.")
+    .style("color", "red");
+});
+
+</script>
+
+</body>
+</html>
